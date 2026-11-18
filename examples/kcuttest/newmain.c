@@ -18,6 +18,10 @@
 #include "efadaptor.kh"
 
 #include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <sys/syscall.h>
 
 extern int mmap_stack_test(unsigned operation);
 
@@ -202,7 +206,7 @@ struct CLArgs {
   .do_test_interrupt = 0
 };
 
-sruct CLArgs CLArgs = { 0 };
+struct CLArgs CLArgs = { 0 };
 
 
 void processArgs(int argc, char **argv)
@@ -277,6 +281,68 @@ void userstab_test()
 extern int overflowuid;
 extern int __x64_sys_sched_yield(void);
 extern int _printk(const char *fmt, ...);
+extern void msleep(unsigned int msecs);
+
+/*
+ * FPU RESTORE TEST
+ * A kernel call that sleeps while elevated sets TIF_NEED_FPU_LOAD.
+ * symbi_fast_lower() returns with sysret and skips the FPU reload. The next
+ * normal return to user then loads the stale fpstate over live XMM state.
+ * The kernel elides that reload if this task still owns the FPU on this CPU,
+ * so a child pinned to the same CPU writes XMM while we sleep.
+ */
+static const uint64_t FPU_OLD[2]   = { 0x1111111111111111ULL, 0x1111111111111111ULL };
+static const uint64_t FPU_NEW[2]   = { 0x2222222222222222ULL, 0x2222222222222222ULL };
+static const uint64_t FPU_CHILD[2] = { 0x3333333333333333ULL, 0x3333333333333333ULL };
+
+static int fpu_restore_test(pid_t mypid)
+{
+  cpu_set_t orig, one;
+  unsigned int cpu;
+  uint64_t after_lower[2], after_syscall[2];
+  long nr = SYS_getpid;
+  pid_t child;
+  int fail;
+
+  assert(sched_getaffinity(0, sizeof(orig), &orig) == 0);
+  assert(getcpu(&cpu, NULL) == 0);
+  CPU_ZERO(&one);
+  CPU_SET(cpu, &one);
+  assert(sched_setaffinity(0, sizeof(one), &one) == 0);
+
+  child = fork();
+  if (child == 0) {   // inherits the one-CPU affinity
+    for (;;)
+      __asm__ __volatile__("movdqu %0, %%xmm0" : : "m"(FPU_CHILD) : "xmm0");
+  }
+  assert(child > 0);
+
+  sym_elevate();
+  __asm__ __volatile__("movdqu %0, %%xmm0" : : "m"(FPU_OLD) : "xmm0");
+  msleep(10);
+  symbi_fast_lower();
+  // One block: the compiler must not touch xmm0 between the stores.
+  __asm__ __volatile__(
+    "movdqu %%xmm0, %0\n\t"
+    "movdqu %3, %%xmm0\n\t"
+    "syscall\n\t"
+    "movdqu %%xmm0, %1\n\t"
+    : "=m"(after_lower), "=m"(after_syscall), "+a"(nr)
+    : "m"(FPU_NEW)
+    : "rcx", "r11", "xmm0", "memory");
+
+  kill(child, SIGKILL);
+  waitpid(child, NULL, 0);
+  assert(sched_setaffinity(0, sizeof(orig), &orig) == 0);
+
+  fail = after_syscall[0] != FPU_NEW[0] || after_syscall[1] != FPU_NEW[1];
+  printf("\t%d: FPU RESTORE TEST: cpu=%u after_lower=%016lx%016lx (old=%016lx child=%016lx)\n",
+	 mypid, cpu, after_lower[1], after_lower[0], FPU_OLD[0], FPU_CHILD[0]);
+  printf("\t%d: FPU RESTORE TEST: %s: after_syscall=%016lx%016lx expected=%016lx%016lx\n",
+	 mypid, fail ? "FAIL" : "PASS", after_syscall[1], after_syscall[0],
+	 FPU_NEW[1], FPU_NEW[0]);
+  return fail;
+}
 
 int main(int argc, char **argv) {
   pid_t mypid = getpid();
@@ -303,6 +369,9 @@ int main(int argc, char **argv) {
   unsigned long df_cnt=0, pf_cnt=0;
   
   if (CLArgs.usflg) { userstab_test();  }
+
+  // Before evacuate(): needs a second task on this CPU.
+  fpu_restore_test(mypid);
   
   if (CLArgs.evac) evacuate(1);
   
