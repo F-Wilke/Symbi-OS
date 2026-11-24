@@ -157,6 +157,21 @@ ef_adaptor_asm_fix_ist_err_code:
 	movq   $(USER_SS) , 0x48(%rsp)          // make SS look like user ss
 
 .Lerr_c_skip_forgery:
+	// A frame that keeps a kernel CS is handled on the stack it is copied
+	// to, with IRQs on. For a user RSP that stack is TSS_sp0, the shared
+	// entry stack, where other tasks' sysret exits overwrite it. Use the
+	// task stack, as the no-err stub does (.Lno_err_c_set_ktos).
+	//
+	// ASSUMPTION: when an elevated task runs on its user stack, nothing is
+	// live at the top of its task stack. If kernel code ever runs user
+	// code on the user stack from inside a syscall/exception (e.g. a
+	// kernel->user callback), this copy overwrites that live pt_regs.
+	// Symptom: a corrupt return from that outer syscall/exception.
+	testb $3, 0x30(%rsp)		// CS: forged/real user -> sync_regs moves it
+	jnz .Lerr_c_copy_frame_to_dest
+	cmpq $0, 0x40(%rsp)		// RSP: kernel stack -> dest is that stack
+	jl .Lerr_c_copy_frame_to_dest
+	movq %gs:cpu_current_top_of_stack(%rip), %rdi
 .Lerr_c_copy_frame_to_dest:
 
 	subq $0x50, %rdi //point to start of exception frame on IST stack
