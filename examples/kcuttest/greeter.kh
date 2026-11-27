@@ -8,6 +8,9 @@ int kernel_user_add(int a, int b);
 int kernel_user_counter_inc(int amount);
 unsigned long kernel_get_nvcsw(void);    // voluntary context switches count
 unsigned long kernel_get_nivcsw(void);   // involuntary context switches count
+int kernel_fpu_need_load(void);          // TIF_NEED_FPU_LOAD of current
+int kernel_fpu_regs_valid(void *owner_ctx); // current owns this CPU's FPU regs
+void kernel_fpu_stale_counts(unsigned long *out); // out[4]: kret, stale, last ip, last pid
 
 
 #endif

@@ -1,5 +1,6 @@
 #include <linux/pid.h>
 #include <linux/module.h>
+#include <asm/fpu/api.h>
 #include <greeter.kh>
 
 #include "app.h"
@@ -95,3 +96,38 @@ unsigned long kernel_get_nivcsw(void)
 	return current->nivcsw;
 }
 EXPORT_SYMBOL(kernel_get_nivcsw);
+
+/*
+ * FPU state probes for the FPU restore test. Call while elevated.
+ * kernel_fpu_regs_valid() is fpregs_state_valid() for current: if true,
+ * a return to user skips the reload from fpstate.
+ */
+int kernel_fpu_need_load(void)
+{
+	return test_thread_flag(TIF_NEED_FPU_LOAD);
+}
+EXPORT_SYMBOL(kernel_fpu_need_load);
+
+/* owner_ctx: address of fpu_fpregs_owner_ctx (not exported; caller dlsym()s it). */
+int kernel_fpu_regs_valid(void *owner_ctx)
+{
+	struct fpu *fpu = x86_task_fpu(current);
+	int cpu = raw_smp_processor_id();
+	struct fpu *owner = *(struct fpu **)((unsigned long)owner_ctx + per_cpu_offset(cpu));
+
+	return fpu == owner && fpu->last_cpu == cpu;
+}
+EXPORT_SYMBOL(kernel_fpu_regs_valid);
+
+/* Counters from kernel/entry/common.c irqentry_exit(); all tasks. */
+extern unsigned long kcut_elev_kret, kcut_elev_kret_stale;
+extern unsigned long kcut_stale_last_ip, kcut_stale_last_pid;
+
+void kernel_fpu_stale_counts(unsigned long *out)
+{
+	out[0] = READ_ONCE(kcut_elev_kret);
+	out[1] = READ_ONCE(kcut_elev_kret_stale);
+	out[2] = READ_ONCE(kcut_stale_last_ip);
+	out[3] = READ_ONCE(kcut_stale_last_pid);
+}
+EXPORT_SYMBOL(kernel_fpu_stale_counts);

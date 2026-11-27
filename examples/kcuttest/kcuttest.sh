@@ -57,11 +57,17 @@ esac
 
 #sudo kill -SIGUSR1 1
 [[ -n $GDB ]] && GDB="$GDB -args"
-sync; sync; sync; sudo  $GDB ./kcuttest ${kcuttestargs[@]}
+# sudo only when not root (the initrd runs as root and has no sudo).
+SUDO=""
+((EUID)) && SUDO=sudo
+cd "$(dirname "$0")"
+sync; sync; sync; $SUDO $GDB ./kcuttest ${kcuttestargs[@]}
+rc=$?
 for p in "${bgpids[@]}"; do
     echo "killing bgwrk: $p"
     kill -9 $p
 done
 wait
+exit $rc
 #sudo systemctl default
 
