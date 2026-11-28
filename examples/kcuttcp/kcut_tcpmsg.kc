@@ -12,28 +12,29 @@ int  kcut_tcp_recvmsg(int fd, struct iovec *iov)
   struct socket *sock;
   struct sock *sk;
   struct kiocb kiocb;
-  struct msghdr msg;
+  struct msghdr msg = {};
   int ret = 0;
   int addr_len;       // from ukl shortcut_tcp_recvmsg
+  int flags;
 
-  // int nonblock = 64;         // from ukl shortcut_tcp_recvmsg ???
-  // FIXME: nonblock argument not used anymore now is a setting in flags
-  //        check if we need to be adjust flags value
-  int flags    = 0;          // from ukl shortcut_tcp_recvmsg ??? 
-
-  //A: Translate fd to sock *	
-  //   From fs/read_write.c:ksys_write : 
-  //     1. fd -> struct fd : 
+  //A: Translate fd to sock *
+  //   From fs/read_write.c:ksys_write :
+  //     1. fd -> struct fd :
   //        Fiven that fdget_pos is an internal routine we will use fget(fd) -- module friendly
-  CLASS(fd, f)(fd); // acquire a 'struct fd' f from int fd -- clean when f goes out of scope - ref counted  
-  if (WARN_ON(fd_empty(f))) return ret; 
+  CLASS(fd, f)(fd); // acquire a 'struct fd' f from int fd -- clean when f goes out of scope - ref counted
+  if (WARN_ON(fd_empty(f))) return ret;
   //     2. struct fd to file *
   file = fd_file(f);
   if (WARN_ON(!file)) return ret;
- 
-  //   3. file -> struct sock * : without reference counting since we have reference count on fd 
+
+  //   3. file -> struct sock * : without reference counting since we have reference count on fd
   sock = file->private_data;
   sk = sock->sk;
+
+  // Calling tcp_recvmsg() directly skips sock_read_iter(), which maps
+  // O_NONBLOCK to MSG_DONTWAIT. Always non-blocking: a blocked caller on a
+  // user stack puts its wait entry there, and a wakeup from another mm faults.
+  flags = MSG_DONTWAIT;
 
   // B: from a combination of new_sync_write and sock_write_iter init kiocb and iov
   init_sync_kiocb(&kiocb, file);
@@ -54,20 +55,20 @@ int kcut_tcp_sendmsg(int fd, struct iovec *iov)
   struct socket *sock;
   struct sock *sk;
   struct kiocb kiocb;
-  struct msghdr msg;
+  struct msghdr msg = {};
   int ret = 0;
 
   //A: Translate fd to sock *
-  //   From fs/read_write.c:ksys_write : 
-  //     1. fd -> struct fd : 
+  //   From fs/read_write.c:ksys_write :
+  //     1. fd -> struct fd :
   //        Fiven that fdget_pos is an internal routine we will use fget(fd) -- module friendly
-  CLASS(fd, f)(fd); // acquire a 'struct fd' f from int fd -- clean when f goes out of scope - ref counted  
-  if (WARN_ON(fd_empty(f))) return ret; 
+  CLASS(fd, f)(fd); // acquire a 'struct fd' f from int fd -- clean when f goes out of scope - ref counted
+  if (WARN_ON(fd_empty(f))) return ret;
   //     2. struct fd to file *
   file = fd_file(f);
   if (WARN_ON(!file)) return ret;
- 
-  //   3. file -> struct sock * : without reference counting since we have reference count on fd 
+
+  //   3. file -> struct sock * : without reference counting since we have reference count on fd
   sock = file->private_data;
   sk = sock->sk;
 
@@ -77,10 +78,12 @@ int kcut_tcp_sendmsg(int fd, struct iovec *iov)
   iov_iter_init(&msg.msg_iter, ITER_SOURCE, iov, 1,
 		iov->iov_len);
   msg.msg_iocb = &kiocb;
+  // See kcut_tcp_recvmsg(): sock_write_iter() is skipped too.
+  msg.msg_flags = MSG_DONTWAIT;
 
   // C: send the message
   ret = tcp_sendmsg(sk, &msg, iov->iov_len);
-  
+
   return ret;
 }
 EXPORT_SYMBOL(kcut_tcp_sendmsg);

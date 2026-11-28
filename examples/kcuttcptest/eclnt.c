@@ -25,6 +25,8 @@
 #include <math.h>
 #include <time.h>
 #include <signal.h>
+#include <stdint.h>
+#include <inttypes.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -97,6 +99,27 @@ static int write_all(int fd, const void *buf, size_t n)
         ssize_t w = write(fd, p, n);
         if (w <= 0) { perror("write"); return -1; }
         p += w; n -= (size_t)w;
+    }
+    return 0;
+}
+
+/* Per-txn payload, so a stale or shifted echo does not match. */
+static void fill_pattern(char *buf, size_t n, uint64_t txn)
+{
+    for (size_t i = 0; i < n; i += sizeof(uint64_t)) {
+        uint64_t w = (txn << 32) | (i / sizeof(uint64_t));
+        memcpy(buf + i, &w, n - i < sizeof w ? n - i : sizeof w);
+    }
+}
+
+static int check_echo(const char *snd, const char *rcv, size_t n, uint64_t txn)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (snd[i] != rcv[i]) {
+            fprintf(stderr, "ECHO MISMATCH: txn=%" PRIu64 " offset=%zu sent=%02x got=%02x\n",
+                    txn, i, (unsigned char)snd[i], (unsigned char)rcv[i]);
+            return -1;
+        }
     }
     return 0;
 }
@@ -246,7 +269,7 @@ int main(int argc, char *argv[])
     char *sndbuf = malloc((size_t)pkt_size);
     char *rcvbuf = malloc((size_t)pkt_size);
     if (!sndbuf || !rcvbuf) { perror("malloc"); return 1; }
-    memset(sndbuf, 0x42, (size_t)pkt_size);   /* fill send buf with pattern */
+    uint64_t txn = 0;   /* counts warm-up and measured txns */
 
     /* latency sample array — capped at MAX_SAMPLES */
     long cap = (max_txns > 0) ? max_txns : (long)rate * (duration + 4);
@@ -267,8 +290,10 @@ int main(int argc, char *argv[])
         struct timespec nxt = mono_ts();
         while (mono_sec() < wend && !g_stop) {
             clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &nxt, NULL);
+            fill_pattern(sndbuf, (size_t)pkt_size, ++txn);
             if (write_all(fd, sndbuf, (size_t)pkt_size) < 0 ||
-                read_all (fd, rcvbuf, (size_t)pkt_size) < 0) {
+                read_all (fd, rcvbuf, (size_t)pkt_size) < 0 ||
+                check_echo(sndbuf, rcvbuf, (size_t)pkt_size, txn) < 0) {
                 ok = 0; break;
             }
             ts_add_ns(&nxt, period_ns);
@@ -297,10 +322,12 @@ int main(int argc, char *argv[])
 	}
 
         /* ---- single transaction ---- */
+        fill_pattern(sndbuf, (size_t)pkt_size, ++txn);
         double t0 = mono_sec();
-        if (write_all(fd, sndbuf, (size_t)pkt_size) < 0) break;
-        if (read_all (fd, rcvbuf, (size_t)pkt_size) < 0) break;
+        if (write_all(fd, sndbuf, (size_t)pkt_size) < 0) { ok = 0; break; }
+        if (read_all (fd, rcvbuf, (size_t)pkt_size) < 0) { ok = 0; break; }
         double rtt = mono_sec() - t0;
+        if (check_echo(sndbuf, rcvbuf, (size_t)pkt_size, txn) < 0) { ok = 0; break; }
 
         lat[n++] = rtt;
 
@@ -325,5 +352,5 @@ int main(int argc, char *argv[])
     free(rcvbuf);
     free(lat);
     close(fd);
-    return 0;
+    return ok ? 0 : 1;
 }

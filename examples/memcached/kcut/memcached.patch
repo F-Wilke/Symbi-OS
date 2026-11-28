@@ -115,6 +115,31 @@ index 1858d02..308c589 100644
      switch (stop_main_loop) {
          case GRACE_STOP:
              fprintf(stderr, "Gracefully stopping\n");
+diff --git a/proto_bin.c b/proto_bin.c
+index b53d657..f229687 100644
+--- a/proto_bin.c
++++ b/proto_bin.c
+@@ -78,6 +78,20 @@ int try_read_command_binary(conn *c) {
+             if (settings.verbose) {
+                 fprintf(stderr, "Invalid magic:  %x\n",
+                         c->binary_header.request.magic);
++                /* kcut debug: dump rbuf around the bad header ([xx] = rcurr)
++                 * to tell a misframed stream from corrupt bytes. */
++                long off = c->rcurr - c->rbuf;
++                long lo = off > 128 ? off - 128 : 0;
++                long hi = off + (c->rbytes < 64 ? c->rbytes : 64);
++                fprintf(stderr, "<%d bad magic: off=%ld rbytes=%d rsize=%d",
++                        c->sfd, off, c->rbytes, c->rsize);
++                for (long i = lo; i < hi; i++) {
++                    if ((i - lo) % 32 == 0)
++                        fprintf(stderr, "\n<%d %+5ld:", c->sfd, i - off);
++                    fprintf(stderr, i == off ? " [%02x]" : " %02x",
++                            (unsigned char)c->rbuf[i]);
++                }
++                fprintf(stderr, "\n");
+             }
+             conn_set_state(c, conn_closing);
+             return -1;
 diff --git a/thread.c b/thread.c
 index 9ddbefe..b3f07ca 100644
 --- a/thread.c

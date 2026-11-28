@@ -4,6 +4,18 @@
 #include "kcut.h"
 #include <sys/uio.h>
 #include "kcut_tcpmsg.kh"
+#include <errno.h>
+
+// Kernel calls return -errno. Convert to the read()/write() convention.
+static inline
+int kcut_errno_ret(int ret)
+{
+  if (ret < 0) {
+    errno = -ret;
+    return -1;
+  }
+  return ret;
+}
 
 #ifndef SHORTCUT
 #define SHORTCUT 1
@@ -59,7 +71,7 @@ ssize_t kcut_tcp_read_cpcs_ds(int fd, void *buf, size_t count)
   iov.iov_len = count;
   
   if (kcut_cnt) {
-    ret = kcut_tcp_recvmsg(fd, &iov);
+    ret = kcut_errno_ret(kcut_tcp_recvmsg(fd, &iov));
     kcut_cnt--;
   } else {
     ret = read(fd, buf, count);
@@ -99,6 +111,7 @@ ssize_t kcut_tcp_read_hybrid(int fd, void *buf, size_t count)
 #endif
     LOWER_ME();
 #endif
+    ret = kcut_errno_ret(ret);
 
 #ifndef BRACKET_PRIV
     kcut_cnt--;
@@ -121,7 +134,7 @@ ssize_t kcut_tcp_write_cpcs_ds(int fd, void *buf, size_t count)
   iov.iov_len = count;
   
   if (kcut_cnt) {
-    ret = kcut_tcp_sendmsg(fd, &iov);
+    ret = kcut_errno_ret(kcut_tcp_sendmsg(fd, &iov));
     kcut_cnt--;
   } else {
     ret = write(fd, buf, count);
@@ -160,6 +173,7 @@ ssize_t kcut_tcp_write_hybrid(int fd, void *buf, size_t count)
 #endif
     LOWER_ME();
 #endif
+    ret = kcut_errno_ret(ret);
 
 #ifndef BRACKET_PRIV
     kcut_cnt--;
