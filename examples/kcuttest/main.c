@@ -253,23 +253,6 @@ static void cs_check(pid_t mypid, const char *where)
   }
 }
 
-/*
- * Kernel-mode irqentry returns to elevated user code since the last call,
- * and how many had TIF_NEED_FPU_LOAD set. Counts all tasks. Call elevated.
- */
-static void fpu_stale_report(pid_t mypid, const char *where)
-{
-  static unsigned long prev[2];
-  unsigned long c[4];
-
-  cs_check(mypid, where);
-  kernel_fpu_stale_counts(c);
-  printf("\t\t%d: FPU STALE: before %s: kret=%lu stale=%lu last_ip=%lx last_pid=%lu\n",
-         mypid, where, c[0] - prev[0], c[1] - prev[1], c[2], c[3]);
-  prev[0] = c[0];
-  prev[1] = c[1];
-}
-
 static void *fpu_msleep_thunk(void *ctx)
 {
   msleep(*(unsigned int *)ctx);
@@ -533,7 +516,6 @@ int main(int argc, char **argv) {
 
   sym_elevate();
 
-  fpu_stale_report(mypid, "PRIV INSN (since boot)");
   cs_check(mypid, "PRIVILEGED INSTRUCTION TEST: START");
   printf("\t\t%d: %lx: PRIVILEGED INSTRUCTION TEST: START\n", mypid, cr3);
   __asm__ __volatile__("movq %%cr3,%0" : "=r"( cr3 ));
@@ -608,7 +590,6 @@ int main(int argc, char **argv) {
   /* Voluntary context switch tests                                       */
   /* ------------------------------------------------------------------ */
 
-  fpu_stale_report(mypid, "USER YIELD");
   cs_check(mypid, "USER YIELD TEST: START");
   printf("\t\t%d: %lx: USER YIELD TEST: START: yielding for %lu times\n", mypid, cr3, yieldcnt);
   for (int i=0; i<yieldcnt; i++) { sched_yield(); }
@@ -651,7 +632,6 @@ int main(int argc, char **argv) {
            mypid, cr3, yieldcnt);
   }
 
-  fpu_stale_report(mypid, "USER SLEEP");
   cs_check(mypid, "USER SLEEP TEST: START");
   printf("\t\t%d: %lx: USER SLEEP TEST: START: going to sleep for %d\n", mypid, cr3, ssec);
   if (ssec) sleep(ssec);
@@ -673,7 +653,6 @@ int main(int argc, char **argv) {
   /* PASS = the elevated task survived preemption and resumed correctly.  */
   /* INFO = reports the observed nivcsw delta as evidence.                */
   /* ------------------------------------------------------------------ */
-  fpu_stale_report(mypid, "PREEMPTION");
   cs_check(mypid, "INVOLUNTARY PREEMPTION TEST: START");
   printf("\t\t%d: %lx: INVOLUNTARY PREEMPTION TEST: START: iters=%u preempt=%s\n",
          mypid, cr3, preemptcnt,
@@ -719,14 +698,12 @@ int main(int argc, char **argv) {
   }
   cs_check(mypid, "REGISTER INTEGRITY TEST: END");
 
-  fpu_stale_report(mypid, "BUSY LOOP");
   cs_check(mypid, "USER BUSY LOOP TEST: START");
   printf("\t\t%d: %lx: USER BUSY LOOP TEST: START: going into busy loop for %lu\n", mypid, cr3, bloop);
   while (bloop) { bloop--; }
   cs_check(mypid, "USER BUSY LOOP TEST: END");
   printf("\t\t%d: %lx: USER BUSY LOOP TEST: END: %lu\n", mypid, cr3, bloop);
 
-  fpu_stale_report(mypid, "FORK");
   cs_check(mypid, "FORK TEST: START");
   printf("\t\t%d: %lx: FORK TEST: forking %u times with stack touches\n", mypid, cr3, num_forks);
   for (unsigned i=0; i<num_forks; i++) {
@@ -745,7 +722,6 @@ int main(int argc, char **argv) {
   cs_check(mypid, "FORK TEST: END");
   printf("\t\t%d: %lx: FORK TEST: END\n", mypid , cr3);
 
-  fpu_stale_report(mypid, "PTHREAD");
   cs_check(mypid, "PTHREAD TEST: START");
   printf("\t\t%d: %lx: PTHREAD TEST: spawning %u times with stack touches\n", mypid, cr3, num_spawns);
   if (num_spawns) {
@@ -782,7 +758,6 @@ int main(int argc, char **argv) {
   cs_check(mypid, "PTHREAD TEST: END");
   printf("\t\t%d: %lx: PTHREAD TEST: END\n", mypid, cr3);
 
-  fpu_stale_report(mypid, "DOUBLE FAULT");
   cs_check(mypid, "DOUBLE FAULT TEST: START");
   printf("\t\t%d: %lx: DOUBLE FAULT TEST: START\n", mypid, cr3);
 
@@ -811,7 +786,7 @@ int main(int argc, char **argv) {
   printf("kcut_tcp_recvmsg: %p\n", (void *)&kcut_tcp_recvmsg);
   printf("\t\t%d: %lx: kcuttcp reference: end\n", mypid, cr3);
 
-  fpu_stale_report(mypid, "LOWER");
+  cs_check(mypid, "LOWER");
   symbi_fast_lower();
 
   /* Restore preemption mode if we changed it */

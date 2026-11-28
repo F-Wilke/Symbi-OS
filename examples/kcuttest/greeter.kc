@@ -119,15 +119,3 @@ int kernel_fpu_regs_valid(void *owner_ctx)
 }
 EXPORT_SYMBOL(kernel_fpu_regs_valid);
 
-/* Counters from kernel/entry/common.c irqentry_exit(); all tasks. */
-extern unsigned long kcut_elev_kret, kcut_elev_kret_stale;
-extern unsigned long kcut_stale_last_ip, kcut_stale_last_pid;
-
-void kernel_fpu_stale_counts(unsigned long *out)
-{
-	out[0] = READ_ONCE(kcut_elev_kret);
-	out[1] = READ_ONCE(kcut_elev_kret_stale);
-	out[2] = READ_ONCE(kcut_stale_last_ip);
-	out[3] = READ_ONCE(kcut_stale_last_pid);
-}
-EXPORT_SYMBOL(kernel_fpu_stale_counts);
