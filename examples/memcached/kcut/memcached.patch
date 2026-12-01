@@ -44,7 +44,7 @@ index a7a11ad..7435b28 100644
  	(cat Doxyfile ; echo "PROJECT_NUMBER=`cat version.num`") | doxygen -
  
 diff --git a/memcached.c b/memcached.c
-index 1858d02..308c589 100644
+index 1858d02..d3f178b 100644
 --- a/memcached.c
 +++ b/memcached.c
 @@ -61,6 +61,8 @@
@@ -56,7 +56,7 @@ index 1858d02..308c589 100644
  /*
   * forward declarations
   */
-@@ -126,10 +128,13 @@ enum transmit_result {
+@@ -126,20 +128,26 @@ enum transmit_result {
      TRANSMIT_HARD_ERROR  /** Can't write (c->state is set to conn_closing) */
  };
  
@@ -71,7 +71,11 @@ index 1858d02..308c589 100644
  }
  
  ssize_t tcp_sendmsg(conn *c, struct msghdr *msg, int flags) {
-@@ -139,7 +144,9 @@ ssize_t tcp_sendmsg(conn *c, struct msghdr *msg, int flags) {
+     assert (c != NULL);
+-    return sendmsg(c->sfd, msg, flags);
++    int ret = kcut_tcp_sendmsg(c->sfd, msg, flags);
++    return ret;
+ }
  
  ssize_t tcp_write(conn *c, void *buf, size_t count) {
      assert (c != NULL);
@@ -82,7 +86,7 @@ index 1858d02..308c589 100644
  }
  
  static enum transmit_result transmit(conn *c);
-@@ -4692,6 +4699,8 @@ static int _mc_meta_load_cb(const char *tag, void *ctx, void *data) {
+@@ -4692,6 +4700,8 @@ static int _mc_meta_load_cb(const char *tag, void *ctx, void *data) {
      return reuse_mmap;
  }
  
@@ -91,7 +95,7 @@ index 1858d02..308c589 100644
  int main (int argc, char **argv) {
      int c;
      bool lock_memory = false;
-@@ -6010,6 +6019,7 @@ int main (int argc, char **argv) {
+@@ -6010,6 +6020,7 @@ int main (int argc, char **argv) {
          settings.proxy_ctx = proxy_init(settings.proxy_uring, settings.proxy_memprofile);
      }
  #endif
@@ -99,7 +103,7 @@ index 1858d02..308c589 100644
  #ifdef EXTSTORE
      memcached_thread_init(settings.num_threads, storage);
      init_lru_crawler(storage);
-@@ -6179,7 +6189,6 @@ int main (int argc, char **argv) {
+@@ -6179,7 +6190,6 @@ int main (int argc, char **argv) {
  
      /* Initialize the uriencode lookup table. */
      uriencode_init();
@@ -107,7 +111,7 @@ index 1858d02..308c589 100644
      /* enter the event loop */
      while (!stop_main_loop) {
          if (event_base_loop(main_base, EVLOOP_ONCE) != 0) {
-@@ -6187,7 +6196,6 @@ int main (int argc, char **argv) {
+@@ -6187,7 +6197,6 @@ int main (int argc, char **argv) {
              break;
          }
      }

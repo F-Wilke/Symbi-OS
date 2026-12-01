@@ -12,6 +12,8 @@ KCUT_LDFLAGS := -lc  $(realpath ../../Symlib/build/L1/L1.a)  -L $(realpath ../kc
 .PHONY: clean distclean
 TARGETS=memcached/memcached-cpcs memcached/memcached-bpcs memcached/memcached-cpbs memcached/memcached-bpbs
 TARGETS+=memcached/memcached-cpcs-evac memcached/memcached-bpcs-evac memcached/memcached-cpbs-evac memcached/memcached-bpbs-evac
+TARGETS+=memcached/memcached-cpcs-ds memcached/memcached-bpcs-ds memcached/memcached-cpbs-ds memcached/memcached-bpbs-ds
+TARGETS+=memcached/memcached-cpcs-evac-ds memcached/memcached-bpcs-evac-ds memcached/memcached-cpbs-evac-ds memcached/memcached-bpbs-evac-ds
 
 KLD_TARGETS=libkern.so kotbl.bin
 
@@ -63,6 +65,46 @@ memcached/memcached-cpbs-evac: memcached/Makefile $(KLD_TARGETS)
 memcached/memcached-bpbs-evac: memcached/Makefile $(KLD_TARGETS)
 	make -C memcached clean
 	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -D BRACKET_PRIV -D BRACKET_STACK -D EVACUATE' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-cpcs-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-bpcs-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_PRIV' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-cpbs-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_STACK' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-bpbs-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_PRIV -D BRACKET_STACK' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-cpcs-evac-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D EVACUATE' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-bpcs-evac-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_PRIV -D EVACUATE' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-cpbs-evac-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_STACK -D EVACUATE' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
+	mv memcached/memcached $@
+
+memcached/memcached-bpbs-evac-ds: memcached/Makefile $(KLD_TARGETS)
+	make -C memcached clean
+	make -j -C memcached KCUT_CFLAGS='${KCUT_CFLAGS} -DSHORTCUT=1 -D BRACKET_PRIV -D BRACKET_STACK -D EVACUATE' KCUT_LDFLAGS="${KCUT_LDFLAGS}" KLD="${KLD}" KLDFLAGS="${KLDFLAGS}" V=1
 	mv memcached/memcached $@
 
 

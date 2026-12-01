@@ -2,7 +2,9 @@
 #define KCUT_TCPMSG_H
 
 #include "kcut.h"
+#include <sys/socket.h>
 #include <sys/uio.h>
+#include <unistd.h>
 #include "kcut_tcpmsg.kh"
 #include <errno.h>
 
@@ -23,9 +25,10 @@ int kcut_errno_ret(int ret)
 
 
 #if !SHORTCUT
-#include <unistd.h>
 extern ssize_t ksys_read(int fd, void *buf, size_t count);
 extern ssize_t ksys_write(int fd, const void *buf, size_t count);
+extern long __sys_sendmsg(int fd, const struct msghdr *msg,
+                         unsigned int flags, _Bool forbid_cmsg_compat);
 #endif
 
 
@@ -186,12 +189,69 @@ ssize_t kcut_tcp_write_hybrid(int fd, void *buf, size_t count)
   return ret;  
 }
 
+static inline
+ssize_t kcut_tcp_sendmsg_cpcs_ds(int fd, const struct msghdr *msg, int flags)
+{
+  flags |= MSG_DONTWAIT;
+  int ret;
+  static int kcut_cnt = 0;
+
+  if (kcut_cnt) {
+    ret = kcut_errno_ret(kcut_tcp_sendmsg(fd, msg->msg_iov));
+    kcut_cnt--;
+  } else {
+    ret = sendmsg(fd, msg, flags);
+    kcut_cnt = kcut_threshold();
+  }
+  return ret;
+}
+
+static inline
+ssize_t kcut_tcp_sendmsg_hybrid(int fd, const struct msghdr *msg, int flags)
+{
+  int ret;
+  flags |= MSG_DONTWAIT;
+#ifndef BRACKET_PRIV
+  static int kcut_cnt = 0;
+  if (kcut_cnt) {
+#endif
+#ifdef BRACKET_STACK
+    struct kcut_tcpmsg_thunk_args targs = {.fd = fd, .iov = msg->msg_iov };
+    ELEVATE_ME();
+    ret = (int)(intptr_t)stack_switch_kcall(kcut_tos_offset(),
+                                           kcut_tcp_sendmsg_thunk,
+                                           &targs);
+    LOWER_ME();
+#else
+    ELEVATE_ME();
+#if SHORTCUT
+    ret = kcut_tcp_sendmsg(fd, msg->msg_iov);
+#else
+    ret = (int)__sys_sendmsg(fd, msg, flags, 1);
+#endif
+    LOWER_ME();
+#endif
+  ret = kcut_errno_ret(ret);
+
+#ifndef BRACKET_PRIV
+    kcut_cnt--;
+  } else {
+    ret = sendmsg(fd, msg, flags);
+    kcut_cnt = kcut_threshold();
+    return ret;
+  }
+#endif
+  return ret;
+}
+
 #ifdef USE_KCUT_TCPMSG_CPCS_DS_FUNCS
 #define kcut_tcp_write kcut_tcp_write_cpcs_ds
 #define kcut_tcp_read  kcut_tcp_read_cpcs_ds
+#define kcut_tcp_sendmsg  kcut_tcp_sendmsg_cpcs_ds
 #else
 #define kcut_tcp_write kcut_tcp_write_hybrid
 #define kcut_tcp_read  kcut_tcp_read_hybrid
+#define kcut_tcp_sendmsg  kcut_tcp_sendmsg_hybrid
 #endif
 
 #endif  // KCUT_TCPMSG_H
