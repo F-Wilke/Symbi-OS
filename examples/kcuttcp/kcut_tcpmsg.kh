@@ -2,8 +2,12 @@
 #define __KCUT_TCPMSG_KH__
 
 struct iovec;
+struct user_msghdr;
 
 int kcut_tcp_recvmsg(int fd, struct iovec *iov);
 int kcut_tcp_sendmsg(int fd, struct iovec *iov);
+// Callers pass their C-library struct msghdr; it is layout-compatible with
+// the kernel's struct user_msghdr.
+int kcut_tcp_sendmsg_from_msg(int fd, const struct user_msghdr *msg, int flags);
 
 #endif  // __KCUT_TCPMSG_KH__

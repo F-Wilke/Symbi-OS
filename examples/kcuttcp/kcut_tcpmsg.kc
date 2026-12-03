@@ -87,3 +87,48 @@ int kcut_tcp_sendmsg(int fd, struct iovec *iov)
   return ret;
 }
 EXPORT_SYMBOL(kcut_tcp_sendmsg);
+
+// Like kcut_tcp_sendmsg(), but sends every iovec of the caller's msghdr so
+// vectored responses (e.g. memcached's transmit()) are not truncated to the
+// first segment.  The caller passes its C-library struct msghdr, which has
+// the same layout as struct user_msghdr.  Everything runs in one address
+// space here, so the iovec array is used in place without import_iovec() or
+// copy_from_user().
+int kcut_tcp_sendmsg_from_msg(int fd, const struct user_msghdr *umsg, int flags)
+{
+  struct file *file;
+  struct socket *sock;
+  struct sock *sk;
+  struct kiocb kiocb;
+  struct msghdr msg = {};
+  size_t len = 0;
+  unsigned long i;
+  int ret = 0;
+
+  //A: Translate fd to sock * -- see kcut_tcp_sendmsg()
+  CLASS(fd, f)(fd);
+  if (WARN_ON(fd_empty(f))) return ret;
+  file = fd_file(f);
+  if (WARN_ON(!file)) return ret;
+
+  sock = file->private_data;
+  sk = sock->sk;
+
+  for (i = 0; i < umsg->msg_iovlen; i++)
+    len += umsg->msg_iov[i].iov_len;
+
+  // B: from a combination of new_sync_write and sock_write_iter init kiocb and iov
+  init_sync_kiocb(&kiocb, file);
+  kiocb.ki_pos = 0;
+  iov_iter_init(&msg.msg_iter, ITER_SOURCE, (struct iovec *)umsg->msg_iov,
+		umsg->msg_iovlen, len);
+  msg.msg_iocb = &kiocb;
+  // See kcut_tcp_recvmsg(): sock_write_iter() is skipped too.
+  msg.msg_flags = flags | MSG_DONTWAIT;
+
+  // C: send the message
+  ret = tcp_sendmsg(sk, &msg, len);
+
+  return ret;
+}
+EXPORT_SYMBOL(kcut_tcp_sendmsg_from_msg);

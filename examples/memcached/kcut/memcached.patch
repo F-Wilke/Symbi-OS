@@ -44,7 +44,7 @@ index a7a11ad..7435b28 100644
  	(cat Doxyfile ; echo "PROJECT_NUMBER=`cat version.num`") | doxygen -
  
 diff --git a/memcached.c b/memcached.c
-index 1858d02..d3f178b 100644
+index 1858d02..1d22575 100644
 --- a/memcached.c
 +++ b/memcached.c
 @@ -61,6 +61,8 @@
@@ -73,7 +73,7 @@ index 1858d02..d3f178b 100644
  ssize_t tcp_sendmsg(conn *c, struct msghdr *msg, int flags) {
      assert (c != NULL);
 -    return sendmsg(c->sfd, msg, flags);
-+    int ret = kcut_tcp_sendmsg(c->sfd, msg, flags);
++    int ret = kcut_sendmsg(c->sfd, msg, flags);
 +    return ret;
  }
  

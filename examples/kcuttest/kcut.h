@@ -27,7 +27,7 @@
 #define LOWER_ME() 
 #endif
 
-static int KCUT_THRESHOLD=-1;
+static __thread int KCUT_THRESHOLD=-1;
 
 static inline int kcut_threshold(void)
 {

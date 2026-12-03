@@ -17,13 +17,11 @@ kcut_resolve_sym(char *name, void **value)
   return 1;
 }
 
-// FIXME: JA make multithreaded safe and consider implications of
-//        static cache of ktos_offset
 static inline uintptr_t
 kcut_tos_offset(void)
 {
   // discuss this not sure this is right
-  static uintptr_t kcut_tos_offset_val = 0;
+  static __thread uintptr_t kcut_tos_offset_val = 0;
   
   if (kcut_tos_offset_val==0) {
     if (!kcut_resolve_sym("cpu_current_top_of_stack",

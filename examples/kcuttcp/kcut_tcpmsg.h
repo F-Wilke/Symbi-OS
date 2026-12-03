@@ -64,11 +64,32 @@ void * kcut_tcp_sendmsg_thunk(void *targs) {
 #endif
 }
 
+// Carries the whole msghdr so every iovec is sent, unlike the single-iovec
+// thunk above.
+struct kcut_tcpmsg_from_msg_thunk_args {
+  const struct msghdr *msg;
+  int fd;
+  int flags;
+};
+
+static inline
+void * kcut_tcp_sendmsg_from_msg_thunk(void *targs) {
+  struct kcut_tcpmsg_from_msg_thunk_args *args =
+      (struct kcut_tcpmsg_from_msg_thunk_args *)targs;
+
+#if SHORTCUT
+  return (void *)((intptr_t)kcut_tcp_sendmsg_from_msg(
+      args->fd, (const struct user_msghdr *)args->msg, args->flags));
+#else
+  return (void *)((intptr_t)__sys_sendmsg(args->fd, args->msg, args->flags, 1));
+#endif
+}
+
 static inline
 ssize_t kcut_tcp_read_cpcs_ds(int fd, void *buf, size_t count)
 {
   int ret;
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
   struct iovec iov;
   iov.iov_base = (void *)buf;
   iov.iov_len = count;
@@ -94,7 +115,7 @@ ssize_t kcut_tcp_read_hybrid(int fd, void *buf, size_t count)
   iov.iov_len = count;
   
 #ifndef BRACKET_PRIV
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
   if (kcut_cnt) {
 #endif
     
@@ -131,7 +152,7 @@ static inline
 ssize_t kcut_tcp_write_cpcs_ds(int fd, void *buf, size_t count)
 {
   int ret;  
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
   struct iovec iov;
   iov.iov_base = (void *)buf;
   iov.iov_len = count;
@@ -156,7 +177,7 @@ ssize_t kcut_tcp_write_hybrid(int fd, void *buf, size_t count)
   iov.iov_len = count;
 
 #ifndef BRACKET_PRIV
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
   if (kcut_cnt) {
 #endif
     
@@ -194,10 +215,11 @@ ssize_t kcut_tcp_sendmsg_cpcs_ds(int fd, const struct msghdr *msg, int flags)
 {
   flags |= MSG_DONTWAIT;
   int ret;
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
 
   if (kcut_cnt) {
-    ret = kcut_errno_ret(kcut_tcp_sendmsg(fd, msg->msg_iov));
+    ret = kcut_errno_ret(kcut_tcp_sendmsg_from_msg(
+        fd, (const struct user_msghdr *)msg, flags));
     kcut_cnt--;
   } else {
     ret = sendmsg(fd, msg, flags);
@@ -212,20 +234,22 @@ ssize_t kcut_tcp_sendmsg_hybrid(int fd, const struct msghdr *msg, int flags)
   int ret;
   flags |= MSG_DONTWAIT;
 #ifndef BRACKET_PRIV
-  static int kcut_cnt = 0;
+  static __thread int kcut_cnt = 0;
   if (kcut_cnt) {
 #endif
 #ifdef BRACKET_STACK
-    struct kcut_tcpmsg_thunk_args targs = {.fd = fd, .iov = msg->msg_iov };
+    struct kcut_tcpmsg_from_msg_thunk_args targs = {.msg = msg, .fd = fd,
+                                                    .flags = flags };
     ELEVATE_ME();
     ret = (int)(intptr_t)stack_switch_kcall(kcut_tos_offset(),
-                                           kcut_tcp_sendmsg_thunk,
+                                           kcut_tcp_sendmsg_from_msg_thunk,
                                            &targs);
     LOWER_ME();
 #else
     ELEVATE_ME();
 #if SHORTCUT
-    ret = kcut_tcp_sendmsg(fd, msg->msg_iov);
+    ret = kcut_tcp_sendmsg_from_msg(fd, (const struct user_msghdr *)msg,
+                                    flags);
 #else
     ret = (int)__sys_sendmsg(fd, msg, flags, 1);
 #endif
@@ -247,11 +271,11 @@ ssize_t kcut_tcp_sendmsg_hybrid(int fd, const struct msghdr *msg, int flags)
 #ifdef USE_KCUT_TCPMSG_CPCS_DS_FUNCS
 #define kcut_tcp_write kcut_tcp_write_cpcs_ds
 #define kcut_tcp_read  kcut_tcp_read_cpcs_ds
-#define kcut_tcp_sendmsg  kcut_tcp_sendmsg_cpcs_ds
+#define kcut_sendmsg  kcut_tcp_sendmsg_cpcs_ds
 #else
 #define kcut_tcp_write kcut_tcp_write_hybrid
 #define kcut_tcp_read  kcut_tcp_read_hybrid
-#define kcut_tcp_sendmsg  kcut_tcp_sendmsg_hybrid
+#define kcut_sendmsg  kcut_tcp_sendmsg_hybrid
 #endif
 
 #endif  // KCUT_TCPMSG_H
