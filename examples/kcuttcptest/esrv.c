@@ -160,6 +160,16 @@ int main(void)
                     while (sent < nr) {
 #ifndef KCUT_TCP		      
                         ssize_t nw = write(fd, buf + sent, nr - sent);
+#elif defined(KCUT_SENDMSG)
+                        struct iovec iov = {
+                            .iov_base = buf + sent,
+                            .iov_len = nr - sent,
+                        };
+                        struct msghdr msg = {
+                            .msg_iov = &iov,
+                            .msg_iovlen = 1,
+                        };
+                        ssize_t nw = kcut_sendmsg(fd, &msg, MSG_DONTWAIT);
 #else
 			ssize_t nw = kcut_tcp_write(fd, buf + sent, nr - sent);
 #endif
